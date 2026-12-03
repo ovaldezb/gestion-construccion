@@ -9,6 +9,8 @@ export interface ITool extends Document {
     qrUrl?: string;
     estado: 'DISPONIBLE' | 'PRESTADO' | 'EN_REPARACION' | 'BAJA';
     currentHolder?: Types.ObjectId; // Reference to Employee if borrowed
+    fechaPrestamo?: Date; // Fecha de entrega del préstamo vigente
+    fechaDevolucionEstimada?: Date; // Fecha comprometida de devolución del préstamo vigente
 }
 
 const ToolSchema = new Schema<ITool>({
@@ -23,7 +25,9 @@ const ToolSchema = new Schema<ITool>({
         enum: ['DISPONIBLE', 'PRESTADO', 'EN_REPARACION', 'BAJA'],
         default: 'DISPONIBLE'
     },
-    currentHolder: { type: Schema.Types.ObjectId, ref: 'Employee' }
+    currentHolder: { type: Schema.Types.ObjectId, ref: 'Employee' },
+    fechaPrestamo: { type: Date },
+    fechaDevolucionEstimada: { type: Date }
 }, {
     timestamps: true
 });

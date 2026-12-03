@@ -6,7 +6,10 @@ export interface IToolRecord extends Document {
     type: 'ENTRADA' | 'SALIDA';
     comentario?: string;
     photoUrls?: string[];
+    /** Fecha real de entrega (SALIDA) o de recibido (ENTRADA). */
     timestamp: Date;
+    /** Solo SALIDA: fecha comprometida para devolver la herramienta. */
+    fechaDevolucionEstimada?: Date;
 }
 
 const ToolRecordSchema = new Schema<IToolRecord>({
@@ -15,7 +18,8 @@ const ToolRecordSchema = new Schema<IToolRecord>({
     type: { type: String, enum: ['ENTRADA', 'SALIDA'], required: true },
     comentario: { type: String },
     photoUrls: { type: [String], default: [] },
-    timestamp: { type: Date, default: Date.now }
+    timestamp: { type: Date, default: Date.now },
+    fechaDevolucionEstimada: { type: Date }
 }, {
     timestamps: true
 });

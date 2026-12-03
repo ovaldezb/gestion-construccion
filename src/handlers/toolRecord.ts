@@ -15,6 +15,26 @@ export const registerToolMovement: APIGatewayProxyHandler = async (event) => {
         const body = JSON.parse(event.body || '{}');
         const { toolId, employeeId, type, comentario, photoUrls } = body;
 
+        // Fecha de entrega / recibido elegida por el usuario (por defecto: ahora)
+        const timestamp = body.timestamp ? new Date(body.timestamp) : new Date();
+        if (Number.isNaN(timestamp.getTime())) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'timestamp inválido' }) };
+        }
+        let fechaDevolucionEstimada: Date | undefined;
+        if (type === 'SALIDA' && body.fechaDevolucionEstimada) {
+            fechaDevolucionEstimada = new Date(body.fechaDevolucionEstimada);
+            if (Number.isNaN(fechaDevolucionEstimada.getTime())) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: 'fechaDevolucionEstimada inválida' }) };
+            }
+            if (fechaDevolucionEstimada < timestamp) {
+                return {
+                    statusCode: 400,
+                    headers,
+                    body: JSON.stringify({ error: 'La fecha de devolución no puede ser anterior a la fecha de entrega' }),
+                };
+            }
+        }
+
         // Validation
         if (!toolId || !employeeId || !type) {
             return {
@@ -50,17 +70,22 @@ export const registerToolMovement: APIGatewayProxyHandler = async (event) => {
             type,
             comentario,
             photoUrls: photoUrls || [],
-            timestamp: body.timestamp || new Date()
+            timestamp,
+            fechaDevolucionEstimada,
         });
 
         // Update Tool Status
         if (type === 'SALIDA') {
             tool.estado = 'PRESTADO';
             tool.currentHolder = employee._id;
+            tool.fechaPrestamo = timestamp;
+            tool.fechaDevolucionEstimada = fechaDevolucionEstimada;
         } else {
             // ENTRADA
             tool.estado = 'DISPONIBLE';
             tool.currentHolder = undefined;
+            tool.fechaPrestamo = undefined;
+            tool.fechaDevolucionEstimada = undefined;
         }
         await tool.save();
 
