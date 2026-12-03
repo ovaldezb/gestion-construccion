@@ -27,7 +27,10 @@ export const createUser: APIGatewayProxyHandler = async (event) => {
             bodyStr = Buffer.from(bodyStr, 'base64').toString('utf8');
         }
         const body = JSON.parse(bodyStr);
-        const { email, given_name, family_name, middle_name, profile } = body;
+        const { given_name, family_name, middle_name, profile } = body;
+        // Emails siempre en minúsculas: evita que un usuario no pueda entrar
+        // porque el teclado del teléfono capitalizó la primera letra.
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : body.email;
 
         if (!email || !given_name || !family_name || !profile) {
             return {
