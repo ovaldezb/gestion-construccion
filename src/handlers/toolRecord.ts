@@ -3,6 +3,28 @@ import { executeConnection } from '../libs/db';
 import { ToolRecord } from '../models/ToolRecord';
 import { Tool } from '../models/Tool';
 import { Employee } from '../models/Employee';
+import { isObjectId } from '../libs/http';
+
+/**
+ * Motivo por el que el movimiento no aplica al estado actual, o null si aplica.
+ * Una herramienta marcada PRESTADO sin responsable (se cambió el estado a mano)
+ * se puede asignar para corregirla.
+ */
+export const movementConflict = (
+    tool: { estado: string; currentHolder?: unknown },
+    type: 'ENTRADA' | 'SALIDA',
+): string | null => {
+    if (type === 'SALIDA') {
+        if (tool.estado === 'PRESTADO' && tool.currentHolder) {
+            return 'La herramienta ya está prestada: regístrala como recibida antes de asignarla de nuevo.';
+        }
+        if (tool.estado === 'EN_REPARACION' || tool.estado === 'BAJA') {
+            return 'La herramienta no está disponible para préstamo (en reparación o de baja).';
+        }
+        return null;
+    }
+    return tool.estado === 'PRESTADO' ? null : 'La herramienta no está prestada: no hay nada que recibir.';
+};
 
 const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -52,15 +74,25 @@ export const registerToolMovement: APIGatewayProxyHandler = async (event) => {
             };
         }
 
+        if (!isObjectId(toolId) || !isObjectId(employeeId)) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'toolId o employeeId inválido' }) };
+        }
+
         // Validate Tool and Employee exist
         const tool = await Tool.findById(toolId);
-        if (!tool) {
+        if (!tool || tool.isActivo === false) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Tool not found' }) };
         }
 
         const employee = await Employee.findById(employeeId);
         if (!employee) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Employee not found' }) };
+        }
+
+        // El estado debe cuadrar con el movimiento; si no, el historial y el responsable se contradicen.
+        const conflict = movementConflict(tool, type);
+        if (conflict) {
+            return { statusCode: 409, headers, body: JSON.stringify({ error: conflict }) };
         }
 
         // Create Record
@@ -119,14 +151,18 @@ export const listToolRecords: APIGatewayProxyHandler = async (event) => {
             if (toolId) query.toolId = toolId;
             if (employeeId) query.employeeId = employeeId;
         }
+        if ((query.toolId && !isObjectId(query.toolId)) || (query.employeeId && !isObjectId(query.employeeId))) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'id inválido' }) };
+        }
 
         let dbQuery = ToolRecord.find(query)
             .populate('toolId', 'descripcion numeroSerie')
-            .populate('employeeId', 'nombre apellidoPaterno')
+            .populate('employeeId', 'nombre apellidoPaterno apellidoMaterno puesto')
             .sort({ timestamp: -1 });
 
-        if (limit) {
-            dbQuery = dbQuery.limit(parseInt(limit, 10));
+        const max = limit ? parseInt(limit, 10) : NaN;
+        if (Number.isInteger(max) && max > 0) {
+            dbQuery = dbQuery.limit(max);
         }
 
         const records = await dbQuery;
