@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 import { executeConnection } from '../libs/db';
 import { Inventory } from '../models/Inventory';
 import { Product } from '../models/Product';
-import '../models/Location'; // Ensure Location model is registered
+import { Location } from '../models/Location';
+import { isObjectId } from '../libs/http';
 
 const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -40,6 +41,17 @@ export const registerInventoryMovement: APIGatewayProxyHandler = async (event) =
                 headers,
                 body: JSON.stringify({ error: 'Invalid type. Must be ENTRADA or SALIDA' }),
             };
+        }
+
+        // La salida debe ir a una locación existente y activa (las dadas de baja ya no se ofrecen).
+        if (type === 'SALIDA') {
+            if (!isObjectId(locationId) || !(await Location.exists({ _id: locationId, isActivo: { $ne: false } }))) {
+                return {
+                    statusCode: 400,
+                    headers,
+                    body: JSON.stringify({ error: 'Selecciona una locación de destino activa' }),
+                };
+            }
         }
 
         // 2. Ensure Collection Exists (Fix for "catalog changes" error in Transaction)

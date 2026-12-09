@@ -2,7 +2,10 @@ import { APIGatewayProxyHandler } from 'aws-lambda';
 import { executeConnection } from '../libs/db';
 import { Attendance } from '../models/Attendance';
 import { Employee } from '../models/Employee';
-import '../models/Location'; // Register Location model
+import { Location } from '../models/Location';
+import { callerFrom } from '../libs/auth';
+import { DEFAULT_RADIUS_METERS, distanceMeters, parseCoords, parseGps } from '../libs/geo';
+import { isObjectId, json, parseBody } from '../libs/http';
 import * as ExcelJS from 'exceljs';
 
 const headers = {
@@ -10,55 +13,105 @@ const headers = {
     'Access-Control-Allow-Credentials': true,
 };
 
+const TYPES = ['ENTRADA', 'SALIDA'];
+
+/**
+ * Registra una marca de asistencia.
+ * - Quién la registra sale del token de Cognito (no del body), salvo que la
+ *   ruta no tenga authorizer (serverless-offline): ahí se usa body.supervisorId.
+ * - `clientId` (opcional) hace la llamada idempotente: si la app reintenta un
+ *   registro que ya llegó (p. ej. lo tenía en cola sin internet) responde 200
+ *   con el registro existente en vez de duplicarlo.
+ * - `gps` (opcional) se compara contra las coordenadas de la obra
+ *   (body.locationId o la obra asignada al empleado) y deja distanciaMetros y fueraDeObra.
+ */
 export const registerAttendance: APIGatewayProxyHandler = async (event) => {
     try {
         await executeConnection();
-        const body = JSON.parse(event.body || '{}');
+        const body = parseBody(event.body);
+        if (!body) return json(400, { error: 'Body inválido' });
 
-        // Validation
-        if (!body.employeeId || !body.type || !body.supervisorId || !body.timestamp) {
-            return {
-                statusCode: 400,
-                headers,
-                body: JSON.stringify({ error: 'Missing required fields: employeeId, type, supervisorId, timestamp' }),
-            };
+        const caller = callerFrom(event);
+        const supervisorId = caller?.sub ?? (typeof body.supervisorId === 'string' ? body.supervisorId : '');
+        const { employeeId, type } = body;
+        const timestamp = new Date(typeof body.timestamp === 'string' ? body.timestamp : NaN);
+
+        if (!employeeId || !type || !supervisorId || !body.timestamp) {
+            return json(400, { error: 'Missing required fields: employeeId, type, timestamp' });
+        }
+        if (!isObjectId(employeeId)) return json(400, { error: 'employeeId inválido' });
+        if (!TYPES.includes(type as string)) return json(400, { error: 'type debe ser ENTRADA o SALIDA' });
+        if (Number.isNaN(timestamp.getTime())) return json(400, { error: 'timestamp inválido' });
+
+        const clientId = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim().slice(0, 100) : undefined;
+        if (clientId) {
+            const existing = await Attendance.findOne({ clientId });
+            if (existing) return json(200, existing);
         }
 
-        // Validate Employee exists
-        const employee = await Employee.findById(body.employeeId);
-        if (!employee) {
-            return {
-                statusCode: 404,
-                headers,
-                body: JSON.stringify({ error: 'Empleado no encontrado' }),
-            };
-        }
+        const gps = body.gps === undefined || body.gps === null ? null : parseGps(body.gps);
+        if (body.gps && !gps) return json(400, { error: 'gps inválido: se espera { lat, lng, precision? }' });
+        if (body.locationId && !isObjectId(body.locationId)) return json(400, { error: 'locationId inválido' });
 
-        const attendance = await Attendance.create(body);
+        const employee = await Employee.findById(employeeId);
+        if (!employee) return json(404, { error: 'Empleado no encontrado' });
+        if (employee.isActivo === false) return json(409, { error: 'El empleado está dado de baja' });
 
-        return {
-            statusCode: 201,
-            headers,
-            body: JSON.stringify(attendance),
+        const record: Record<string, unknown> = {
+            employeeId,
+            type,
+            timestamp,
+            supervisorId,
+            supervisorNombre: caller?.nombre,
+            supervisorEmail: caller?.email,
+            clientId,
         };
+
+        const locationId = (body.locationId as string | undefined) ?? employee.idLocacion?.toString();
+        if (locationId) record.locationId = locationId;
+        if (gps) {
+            record.gps = gps;
+            const location = locationId ? await Location.findById(locationId) : null;
+            const obra = parseCoords(location?.coordenadas);
+            if (obra) {
+                const distancia = Math.round(distanceMeters(gps, obra));
+                record.distanciaMetros = distancia;
+                record.fueraDeObra = distancia > (location?.radioMetros ?? DEFAULT_RADIUS_METERS);
+            }
+        }
+
+        try {
+            const attendance = await Attendance.create(record);
+            return json(201, attendance);
+        } catch (error) {
+            // Dos reintentos simultáneos con el mismo clientId: gana el primero.
+            if (clientId && (error as { code?: number }).code === 11000) {
+                const existing = await Attendance.findOne({ clientId });
+                if (existing) return json(200, existing);
+            }
+            throw error;
+        }
     } catch (error) {
-        return {
-            statusCode: 500,
-            headers,
-            body: JSON.stringify({ error: 'Error registering attendance', details: error }),
-        };
+        console.error('Error registering attendance', error);
+        return json(500, { error: 'Error registering attendance' });
     }
 };
 
+/** Filtros: employeeId, locationId, startDate, endDate, limit. */
 export const listAttendance: APIGatewayProxyHandler = async (event) => {
     try {
         await executeConnection();
-        const { employeeId, startDate, endDate, limit } = event.queryStringParameters || {};
+        const { employeeId, locationId, startDate, endDate, limit } = event.queryStringParameters || {};
 
-        let query: any = {};
-
-        if (employeeId) query.employeeId = employeeId;
-
+        const query: Record<string, any> = {};
+        if (employeeId) {
+            if (!isObjectId(employeeId)) return json(400, { error: 'employeeId inválido' });
+            query.employeeId = employeeId;
+        }
+        if (locationId) {
+            if (!isObjectId(locationId)) return json(400, { error: 'locationId inválido' });
+            query.locationId = locationId;
+        }
         if (startDate || endDate) {
             query.timestamp = {};
             if (startDate) query.timestamp.$gte = new Date(startDate);
@@ -67,25 +120,16 @@ export const listAttendance: APIGatewayProxyHandler = async (event) => {
 
         let dbQuery = Attendance.find(query)
             .populate('employeeId', 'nombre apellidoPaterno apellidoMaterno puesto')
+            .populate('locationId', 'nombre')
             .sort({ timestamp: -1 });
 
-        if (limit) {
-            dbQuery = dbQuery.limit(parseInt(limit, 10));
-        }
+        const max = limit ? parseInt(limit, 10) : NaN;
+        if (Number.isInteger(max) && max > 0) dbQuery = dbQuery.limit(max);
 
-        const records = await dbQuery;
-
-        return {
-            statusCode: 200,
-            headers,
-            body: JSON.stringify(records),
-        };
+        return json(200, await dbQuery);
     } catch (error) {
-        return {
-            statusCode: 500,
-            headers,
-            body: JSON.stringify({ error: 'Error listing attendance', details: error }),
-        };
+        console.error('Error listing attendance', error);
+        return json(500, { error: 'Error listing attendance' });
     }
 };
 

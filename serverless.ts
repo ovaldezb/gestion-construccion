@@ -15,7 +15,9 @@ const serverlessConfiguration: AWS = {
     plugins: ['serverless-esbuild', 'serverless-offline'],
     provider: {
         name: 'aws',
-        runtime: 'nodejs20.x',
+        runtime: 'nodejs24.x',
+        // Graviton (ARM): ~20% más barato por ms. Las dependencias son JS puro, sin binarios nativos.
+        architecture: 'arm64',
         stage: '${opt:stage, "dev"}',
         region: '${opt:region, "us-east-1"}' as any, // "as any" cast may be needed depending on @serverless/typescript version, but let's try just the string first
         environment: {
@@ -241,7 +243,7 @@ const serverlessConfiguration: AWS = {
             minify: false,
             sourcemap: true,
             exclude: ['aws-sdk'],
-            target: 'node20',
+            target: 'node24',
             define: { 'require.resolve': undefined },
             platform: 'node',
             concurrency: 10,
