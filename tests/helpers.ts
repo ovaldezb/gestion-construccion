@@ -5,6 +5,8 @@ interface EventInit {
     pathParameters?: Record<string, string>;
     queryStringParameters?: Record<string, string>;
     headers?: Record<string, string>;
+    /** Claims del token de Cognito, como las deja el authorizer. */
+    claims?: Record<string, string>;
 }
 
 /** Invoca un handler de API Gateway (proxy) como lo haría Lambda. */
@@ -17,6 +19,7 @@ export async function invoke(
         pathParameters: init.pathParameters ?? null,
         queryStringParameters: init.queryStringParameters ?? null,
         headers: init.headers ?? {},
+        requestContext: init.claims ? { authorizer: { claims: init.claims } } : {},
     } as unknown as APIGatewayProxyEvent;
     const result = (await handler(event, {} as Context, () => undefined)) as APIGatewayProxyResult;
     let json: any = undefined;

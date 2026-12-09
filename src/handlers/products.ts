@@ -18,6 +18,9 @@ export const createProduct: APIGatewayProxyHandler = async (event) => {
             body: JSON.stringify(product),
         };
     } catch (error) {
+        if ((error as { name?: string }).name === 'ValidationError') {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'Datos inválidos', details: (error as Error).message }) };
+        }
         return {
             statusCode: 500,
             headers,
@@ -69,7 +72,8 @@ export const updateProduct: APIGatewayProxyHandler = async (event) => {
         await executeConnection();
         const { id } = event.pathParameters || {};
         const body = JSON.parse(event.body || '{}');
-        const product = await Product.findByIdAndUpdate(id, body, { returnDocument: 'after' });
+        // runValidators: que stockMinimo y cantidad no queden negativos.
+        const product = await Product.findByIdAndUpdate(id, body, { returnDocument: 'after', runValidators: true });
 
         if (!product) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Product not found' }) };
@@ -81,6 +85,9 @@ export const updateProduct: APIGatewayProxyHandler = async (event) => {
             body: JSON.stringify(product),
         };
     } catch (error) {
+        if ((error as { name?: string }).name === 'ValidationError') {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'Datos inválidos', details: (error as Error).message }) };
+        }
         return { statusCode: 500, headers, body: JSON.stringify({ error: 'Error updating product' }) };
     }
 };

@@ -4,6 +4,7 @@ import { CASE_AND_ACCENT_INSENSITIVE, isObjectId, json, parseBody } from '../lib
 import { Location } from '../models/Location';
 import { Employee } from '../models/Employee';
 import { Inventory } from '../models/Inventory';
+import { parseCoords } from '../libs/geo';
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value.trim() : undefined);
 
@@ -14,6 +15,30 @@ const findActiveDuplicate = (nombre: string, excludeId?: string) =>
         isActivo: { $ne: false },
         ...(excludeId ? { _id: { $ne: excludeId } } : {}),
     }).collation(CASE_AND_ACCENT_INSENSITIVE);
+
+/**
+ * coordenadas / radioMetros del body. undefined = no se mandó; null = quitar.
+ * Devuelve { error } si vienen mal.
+ */
+const geoFields = (body: Record<string, unknown> | null): { error: string } | { fields: Record<string, unknown> } => {
+    const fields: Record<string, unknown> = {};
+    if (body && 'coordenadas' in body) {
+        if (body.coordenadas === null) fields.coordenadas = null;
+        else {
+            const coords = parseCoords(body.coordenadas);
+            if (!coords) return { error: 'coordenadas inválidas: se espera { lat, lng }' };
+            fields.coordenadas = coords;
+        }
+    }
+    if (body && 'radioMetros' in body) {
+        const r = body.radioMetros;
+        if (r === null) fields.radioMetros = undefined;
+        else if (typeof r !== 'number' || !Number.isFinite(r) || r < 20 || r > 5000) {
+            return { error: 'radioMetros debe estar entre 20 y 5000' };
+        } else fields.radioMetros = Math.round(r);
+    }
+    return { fields };
+};
 
 const duplicateError = (nombre: string) => ({ error: `Ya existe una locación activa llamada "${nombre}".` });
 
@@ -26,6 +51,8 @@ export const createLocation: APIGatewayProxyHandler = async (event) => {
         if (!nombre || !ubicacion) {
             return json(400, { error: 'nombre y ubicacion son obligatorios' });
         }
+        const geo = geoFields(body);
+        if ('error' in geo) return json(400, geo);
 
         const existing = await Location.findOne({ nombre }).collation(CASE_AND_ACCENT_INSENSITIVE).sort({ isActivo: -1 });
         if (existing && existing.isActivo !== false) {
@@ -35,11 +62,12 @@ export const createLocation: APIGatewayProxyHandler = async (event) => {
             // Se había dado de baja: se reactiva en lugar de crear un duplicado.
             existing.isActivo = true;
             existing.ubicacion = ubicacion;
+            existing.set(geo.fields);
             await existing.save();
             return json(200, existing);
         }
 
-        const location = await Location.create({ nombre, ubicacion });
+        const location = await Location.create({ nombre, ubicacion, ...geo.fields });
         return json(201, location);
     } catch (error) {
         console.error('Error creating location', error);
@@ -96,6 +124,9 @@ export const updateLocation: APIGatewayProxyHandler = async (event) => {
         if (nombre !== undefined) location.nombre = nombre;
         if (ubicacion !== undefined) location.ubicacion = ubicacion;
         if (typeof body.isActivo === 'boolean') location.isActivo = body.isActivo;
+        const geo = geoFields(body);
+        if ('error' in geo) return json(400, geo);
+        location.set(geo.fields);
 
         if (location.isActivo !== false && (await findActiveDuplicate(location.nombre, id))) {
             return json(409, duplicateError(location.nombre));
