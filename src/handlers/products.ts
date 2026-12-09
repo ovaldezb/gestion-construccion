@@ -69,7 +69,7 @@ export const updateProduct: APIGatewayProxyHandler = async (event) => {
         await executeConnection();
         const { id } = event.pathParameters || {};
         const body = JSON.parse(event.body || '{}');
-        const product = await Product.findByIdAndUpdate(id, body, { new: true });
+        const product = await Product.findByIdAndUpdate(id, body, { returnDocument: 'after' });
 
         if (!product) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Product not found' }) };

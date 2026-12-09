@@ -79,7 +79,7 @@ export const updateVehicle: APIGatewayProxyHandler = async (event) => {
         await executeConnection();
         const { id } = event.pathParameters || {};
         const body = JSON.parse(event.body || '{}');
-        const vehicle = await Vehicle.findByIdAndUpdate(id, body, { new: true });
+        const vehicle = await Vehicle.findByIdAndUpdate(id, body, { returnDocument: 'after' });
 
         if (!vehicle) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Vehicle not found' }) };
@@ -99,7 +99,7 @@ export const deleteVehicle: APIGatewayProxyHandler = async (event) => {
     try {
         await executeConnection();
         const { id } = event.pathParameters || {};
-        const vehicle = await Vehicle.findByIdAndUpdate(id, { isActivo: false }, { new: true });
+        const vehicle = await Vehicle.findByIdAndUpdate(id, { isActivo: false }, { returnDocument: 'after' });
 
         if (!vehicle) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Vehicle not found' }) };

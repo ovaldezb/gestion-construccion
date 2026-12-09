@@ -93,7 +93,7 @@ export const updateEmployee: APIGatewayProxyHandler = async (event) => {
             delete body.idLocacion;
         }
 
-        const employee = await Employee.findByIdAndUpdate(id, body, { new: true });
+        const employee = await Employee.findByIdAndUpdate(id, body, { returnDocument: 'after' });
 
         if (!employee) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Employee not found' }) };
@@ -113,7 +113,7 @@ export const deleteEmployee: APIGatewayProxyHandler = async (event) => {
     try {
         await executeConnection();
         const { id } = event.pathParameters || {};
-        const employee = await Employee.findByIdAndUpdate(id, { isActivo: false }, { new: true });
+        const employee = await Employee.findByIdAndUpdate(id, { isActivo: false }, { returnDocument: 'after' });
 
         if (!employee) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Employee not found' }) };
