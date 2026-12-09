@@ -171,3 +171,31 @@ describe('POST /inventory (salidas a locación)', () => {
         expect(res.json.newStock).toBe(3);
     });
 });
+
+describe('coordenadas de la obra (asistencia por GPS)', () => {
+    it('se guardan al crear y se pueden cambiar o quitar al editar', async () => {
+        const res = await invoke(createLocation, {
+            body: { nombre: 'Obra GPS', ubicacion: 'Centro', coordenadas: { lat: 19.43, lng: -99.13 }, radioMetros: 250.4 },
+        });
+        expect(res.statusCode).toBe(201);
+        expect(res.json).toMatchObject({ coordenadas: { lat: 19.43, lng: -99.13 }, radioMetros: 250 });
+
+        const id = res.json._id;
+        const moved = await invoke(updateLocation, { pathParameters: { id }, body: { coordenadas: { lat: 20.1, lng: -100.2 } } });
+        expect(moved.json.coordenadas).toEqual({ lat: 20.1, lng: -100.2 });
+        expect(moved.json.radioMetros).toBe(250);
+
+        const cleared = await invoke(updateLocation, { pathParameters: { id }, body: { coordenadas: null, radioMetros: null } });
+        expect(cleared.statusCode).toBe(200);
+        expect(cleared.json.coordenadas ?? null).toBeNull();
+        expect(cleared.json.radioMetros).toBeUndefined();
+    });
+
+    it('rechaza coordenadas o radio fuera de rango', async () => {
+        const bad = (body: Record<string, unknown>) => invoke(createLocation, { body: { nombre: 'X', ubicacion: 'Y', ...body } });
+        expect((await bad({ coordenadas: { lat: 95, lng: 0 } })).statusCode).toBe(400);
+        expect((await bad({ coordenadas: { lat: '19', lng: '-99' } })).statusCode).toBe(400);
+        expect((await bad({ radioMetros: 5 })).statusCode).toBe(400);
+        expect((await bad({ radioMetros: 9000 })).statusCode).toBe(400);
+    });
+});
