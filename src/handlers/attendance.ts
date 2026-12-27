@@ -15,6 +15,11 @@ const headers = {
 
 const TYPES = ['ENTRADA', 'SALIDA'];
 
+/** Centro de México: UTC-6 todo el año (sin horario de verano desde 2022). */
+const MX_OFFSET_MS = 6 * 60 * 60 * 1000;
+/** Día (yyyy-mm-dd) en hora del centro de México. */
+const mxDay = (d: Date) => new Date(d.getTime() - MX_OFFSET_MS).toISOString().slice(0, 10);
+
 /**
  * Registra una marca de asistencia.
  * - Quién la registra sale del token de Cognito (no del body), salvo que la
@@ -149,7 +154,9 @@ export const reportAttendance: APIGatewayProxyHandler = async (event) => {
         const start = new Date(startDate);
         const end = new Date(endDate);
 
-        // Formatear fechas para asegurar que abarquen el día completo en UTC
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return json(400, { error: 'Fechas inválidas' });
+
+        // Días del calendario pedidos (la hora no cuenta)
         start.setUTCHours(0, 0, 0, 0);
         end.setUTCHours(23, 59, 59, 999);
 
@@ -161,21 +168,25 @@ export const reportAttendance: APIGatewayProxyHandler = async (event) => {
             currentDay.setUTCDate(currentDay.getUTCDate() + 1);
         }
 
-        // Obtener todos los empleados
-        const employees = await Employee.find({ isActivo: true }).sort({ apellidoPaterno: 1, apellidoMaterno: 1, nombre: 1 });
-
-        // Obtener asistencias de ENTRADA en el rango
+        // Asistencias de ENTRADA en el rango, con los días en hora de México: en UTC, lo
+        // registrado después de las 18:00 caía en el día siguiente.
         const attendances = await Attendance.find({
             type: 'ENTRADA',
-            timestamp: { $gte: start, $lte: end }
+            timestamp: { $gte: new Date(start.getTime() + MX_OFFSET_MS), $lte: new Date(end.getTime() + MX_OFFSET_MS) }
         });
+
+        // Activos, más quien vino en el rango aunque ya esté de baja: si no, falta en la nómina.
+        const employees = await Employee.find({ $or: [{ isActivo: true }, { _id: { $in: attendances.map((a) => a.employeeId) } }] })
+            .sort({ apellidoPaterno: 1, apellidoMaterno: 1, nombre: 1 });
 
         // Map para la búsqueda rápida de asistencias: { "employeeId_YYYY-MM-DD": true }
         const attendanceMap = new Set<string>();
+        const daysWithList = new Set<string>();
         attendances.forEach(att => {
             const empId = att.employeeId.toString();
-            const dateStr = att.timestamp.toISOString().split('T')[0];
+            const dateStr = mxDay(att.timestamp);
             attendanceMap.add(`${empId}_${dateStr}`);
+            daysWithList.add(dateStr);
         });
 
         // Construir Excel
@@ -207,7 +218,7 @@ export const reportAttendance: APIGatewayProxyHandler = async (event) => {
 
         // Filas de datos
         for (const emp of employees) {
-            const empName = `${emp.nombre} ${emp.apellidoPaterno} ${emp.apellidoMaterno ?? ''}`.trim();
+            const empName = `${emp.nombre} ${emp.apellidoPaterno} ${emp.apellidoMaterno ?? ''}`.trim() + (emp.isActivo === false ? ' (baja)' : '');
 
             // Si es Oficial de albañil mostrar especialidad
             let puestoCompleto = emp.puesto || 'Desconocido';
@@ -220,7 +231,8 @@ export const reportAttendance: APIGatewayProxyHandler = async (event) => {
             for (const day of days) {
                 const dayStr = day.toISOString().split('T')[0];
                 const key = `${emp._id}_${dayStr}`;
-                rowData.push(attendanceMap.has(key) ? '✔' : 'X'); // Checkmark instead of 'x'
+                // Un día en que nadie checó (domingo, sin lista) no es falta de todos.
+                rowData.push(attendanceMap.has(key) ? '✔' : daysWithList.has(dayStr) ? 'X' : '—');
             }
 
             const row = worksheet.addRow(rowData);
