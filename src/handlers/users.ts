@@ -6,6 +6,7 @@ import {
     AdminDisableUserCommand,
     AdminEnableUserCommand
 } from '@aws-sdk/client-cognito-identity-provider';
+import { requireAdmin } from '../libs/auth';
 
 // Hardcoded region or process.env.REGION could be used. 
 // However, since Lambdas run in the same region as the Cognito pool by default,
@@ -13,6 +14,8 @@ import {
 const cognitoClient = new CognitoIdentityProviderClient({});
 
 export const createUser: APIGatewayProxyHandler = async (event) => {
+    const denied = requireAdmin(event);
+    if (denied) return denied;
     try {
         if (!event.body) {
             return {
@@ -101,6 +104,8 @@ export const createUser: APIGatewayProxyHandler = async (event) => {
 };
 
 export const listUsers: APIGatewayProxyHandler = async (event) => {
+    const denied = requireAdmin(event);
+    if (denied) return denied;
     try {
         const userPoolId = process.env.COGNITO_USER_POOL_ID;
 
@@ -151,6 +156,8 @@ export const listUsers: APIGatewayProxyHandler = async (event) => {
 };
 
 export const toggleUserStatus: APIGatewayProxyHandler = async (event) => {
+    const denied = requireAdmin(event);
+    if (denied) return denied;
     try {
         const username = event.pathParameters?.username;
         let bodyStr = event.body || '{}';

@@ -11,7 +11,8 @@ export interface IInventory extends Document {
 
 const InventorySchema = new Schema<IInventory>({
     productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
-    quantity: { type: Number, required: true, min: 1 },
+    // Mayor a 0: también se mueven medios bultos o 0.5 m³.
+    quantity: { type: Number, required: true, validate: { validator: (v: number) => v > 0, message: 'La cantidad debe ser mayor a 0' } },
     type: { type: String, enum: ['ENTRADA', 'SALIDA'], required: true },
     locationId: { type: Schema.Types.ObjectId, ref: 'Location', required: false }, // Optional
     timestamp: { type: Date, default: Date.now },

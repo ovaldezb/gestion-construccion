@@ -88,12 +88,12 @@ export const updateEmployee: APIGatewayProxyHandler = async (event) => {
         const { id } = event.pathParameters || {};
         const body = JSON.parse(event.body || '{}');
 
-        // Sanitize idLocacion
-        if (body.idLocacion === '' || body.idLocacion === null || body.idLocacion === undefined) {
-            delete body.idLocacion;
-        }
+        // idLocacion vacío o null quita la obra; si no viene, se queda la que tenía.
+        const quitarObra = body.idLocacion === '' || body.idLocacion === null;
+        if (quitarObra || body.idLocacion === undefined) delete body.idLocacion;
 
-        const employee = await Employee.findByIdAndUpdate(id, body, { returnDocument: 'after' });
+        const update = quitarObra ? { $set: body, $unset: { idLocacion: 1 } } : body;
+        const employee = await Employee.findByIdAndUpdate(id, update, { returnDocument: 'after' });
 
         if (!employee) {
             return { statusCode: 404, headers, body: JSON.stringify({ message: 'Employee not found' }) };

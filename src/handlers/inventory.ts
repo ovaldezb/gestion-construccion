@@ -4,22 +4,27 @@ import { executeConnection } from '../libs/db';
 import { Inventory } from '../models/Inventory';
 import { Product } from '../models/Product';
 import { Location } from '../models/Location';
-import { isObjectId } from '../libs/http';
+import { isObjectId, json } from '../libs/http';
 
 const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Credentials': true,
 };
 
+/** Sin los decimales de más que deja sumar fracciones (0.1 + 0.2). */
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
 export const registerInventoryMovement: APIGatewayProxyHandler = async (event) => {
     let session;
     try {
         await executeConnection();
         const body = JSON.parse(event.body || '{}');
-        const { productId, quantity, type, locationId } = body;
+        const { productId, type, locationId } = body;
+        // Number: una cantidad como texto se concatenaba a la existencia en vez de sumarse.
+        const quantity = Number(body.quantity);
 
         // 1. Basic Validation
-        if (!productId || !quantity || !type) {
+        if (!productId || !body.quantity || !type) {
             return {
                 statusCode: 400,
                 headers,
@@ -27,7 +32,7 @@ export const registerInventoryMovement: APIGatewayProxyHandler = async (event) =
             };
         }
 
-        if (quantity <= 0) {
+        if (!(quantity > 0) || !Number.isFinite(quantity)) {
             return {
                 statusCode: 400,
                 headers,
@@ -70,7 +75,7 @@ export const registerInventoryMovement: APIGatewayProxyHandler = async (event) =
 
         // 4. Update Logic
         if (type === 'ENTRADA') {
-            product.cantidad += quantity;
+            product.cantidad = round(product.cantidad + quantity);
         } else {
             // SALIDA
             if (product.cantidad < quantity) {
@@ -81,7 +86,7 @@ export const registerInventoryMovement: APIGatewayProxyHandler = async (event) =
                     body: JSON.stringify({ error: 'Insufficient stock', currentStock: product.cantidad }),
                 };
             }
-            product.cantidad -= quantity;
+            product.cantidad = round(product.cantidad - quantity);
         }
 
         await product.save({ session });
@@ -154,5 +159,29 @@ export const getInventoryByProduct: APIGatewayProxyHandler = async (event) => {
             headers,
             body: JSON.stringify({ error: 'Error fetching inventory history', details: error }),
         };
+    }
+};
+
+/**
+ * Salidas a obra por producto desde `since`, de mayor a menor. Inicio de la web
+ * pedía el historial producto por producto (cientos de llamadas); esto es una sola.
+ */
+export const getInventorySummary: APIGatewayProxyHandler = async (event) => {
+    try {
+        const since = new Date(event.queryStringParameters?.since ?? NaN);
+        if (Number.isNaN(since.getTime())) return json(400, { error: 'since debe ser una fecha ISO' });
+        await executeConnection();
+        const rows = await Inventory.aggregate([
+            { $match: { type: 'SALIDA', timestamp: { $gte: since } } },
+            { $group: { _id: '$productId', salidas: { $sum: '$quantity' } } },
+            { $lookup: { from: Product.collection.name, localField: '_id', foreignField: '_id', as: 'product' } },
+            { $unwind: '$product' },
+            { $project: { _id: 0, productId: '$_id', nombre: '$product.nombre', unidad: '$product.unidad', salidas: 1 } },
+            { $sort: { salidas: -1, nombre: 1 } },
+        ]);
+        return json(200, rows.map((r) => ({ ...r, salidas: round(r.salidas) })));
+    } catch (error) {
+        console.error('Error summarizing inventory', error);
+        return json(500, { error: 'Error summarizing inventory' });
     }
 };

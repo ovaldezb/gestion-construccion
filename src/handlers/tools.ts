@@ -103,6 +103,16 @@ export const updateTool: APIGatewayProxyHandler = async (event) => {
             });
         }
 
+        // Fecha de devolución de una prestada: se puede poner, cambiar o quitar (null) sin recibirla y volverla a asignar.
+        if (body.fechaDevolucionEstimada !== undefined && tool.estado === 'PRESTADO') {
+            const fecha = body.fechaDevolucionEstimada === null ? undefined : new Date(String(body.fechaDevolucionEstimada));
+            if (fecha && Number.isNaN(fecha.getTime())) return json(400, { error: 'fechaDevolucionEstimada inválida' });
+            if (fecha && tool.fechaPrestamo && fecha < tool.fechaPrestamo) {
+                return json(400, { error: 'La fecha de devolución no puede ser anterior a la fecha de entrega' });
+            }
+            tool.fechaDevolucionEstimada = fecha;
+        }
+
         for (const field of EDITABLE_FIELDS) {
             if (body[field] !== undefined) tool.set(field, body[field]);
         }
