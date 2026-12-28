@@ -1,0 +1,32 @@
+# Corrección única de horas (ver scripts/backfill-horas-6h.ts). Solo corre desde su rama y no
+# despliega nada. Sin marca en el mensaje del commit solo cuenta; con [aplicar] o [deshacer] escribe.
+name: Backfill horas 6h
+
+on:
+  push:
+    branches: [backfill/horas-6h]
+
+permissions:
+  contents: read
+
+concurrency: backfill-horas-6h
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - run: npm run lint
+      - run: npx vitest run tests/backfill-horas-6h.test.ts
+      - run: npx esbuild scripts/backfill-horas-6h.ts --bundle --platform=node --packages=external --outfile=scripts/backfill.js
+      - name: Revisar, aplicar o deshacer
+        run: node scripts/backfill.js "$MODO"
+        env:
+          MODO: ${{ contains(github.event.head_commit.message, '[aplicar]') && 'aplicar' || contains(github.event.head_commit.message, '[deshacer]') && 'deshacer' || 'revisar' }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
