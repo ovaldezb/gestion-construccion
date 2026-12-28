@@ -91,7 +91,13 @@ async function main(modo = 'revisar') {
         // Solo conteos: nada de nombres ni datos de empleados en la bitácora.
         if (modo === 'aplicar') console.log('Corregidos:', await aplicar(db), 'Quedan:', contar(await planear(db)));
         else if (modo === 'deshacer') console.log('Regresados a como estaban:', await deshacer(db));
-        else console.log('Por corregir (no se modificó nada):', contar(await planear(db)), 'Esperado:', ESPERADO);
+        else {
+            const cambios = await planear(db);
+            console.log('Por corregir (no se modificó nada):', contar(cambios), 'Esperado:', ESPERADO);
+            const ids = [...new Map(cambios.filter((c) => c.coleccion === 'tools').map((c) => [String(c.id), c.id])).values()];
+            const eliminadas = await db.collection('tools').countDocuments({ _id: { $in: ids }, isActivo: false });
+            console.log(`Préstamos: ${ids.length} herramientas distintas, ${eliminadas} eliminadas (la web y la app no las muestran)`);
+        }
     } finally {
         await mongoose.disconnect();
     }
