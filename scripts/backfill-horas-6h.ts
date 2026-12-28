@@ -14,8 +14,8 @@ export const BACKUP = 'backfill_horas_6h';
 const SEIS_HORAS = 6 * 60 * 60 * 1000;
 /** Desde el 15 de diciembre la app manda bien la hora: después de esto no se toca nada. */
 const CORTE = new Date('2026-12-16T06:00:00.000Z');
-/** Lo que encontró la auditoría del 2026-12-27; con otros números no se aplica. */
-export const ESPERADO = { attendances: 26, toolrecords: 33, tools: 27 };
+/** Contado en producción el 2026-12-27 (27 préstamos visibles y 1 de una herramienta eliminada); con otros números no se aplica. */
+export const ESPERADO = { attendances: 26, toolrecords: 33, tools: 28 };
 
 interface Cambio {
     coleccion: 'attendances' | 'toolrecords' | 'tools';
