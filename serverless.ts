@@ -147,6 +147,7 @@ const serverlessConfiguration: AWS = {
                         method: 'post',
                         path: 'inventory',
                         cors: true,
+                        authorizer: cognitoAuthorizer,
                     },
                 },
             ],
@@ -159,9 +160,14 @@ const serverlessConfiguration: AWS = {
                         method: 'get',
                         path: 'inventory/{productId}',
                         cors: true,
+                        authorizer: cognitoAuthorizer,
                     },
                 },
             ],
+        },
+        getInventorySummary: {
+            handler: 'src/handlers/inventory.getInventorySummary',
+            events: [{ http: { method: 'get', path: 'inventory/summary', cors: true, authorizer: cognitoAuthorizer } }],
         },
         createUser: {
             handler: 'src/handlers/users.createUser',
@@ -271,6 +277,8 @@ const serverlessConfiguration: AWS = {
                         },
                     ],
                     AdminCreateUserConfig: {
+                        // Las cuentas las crea un ADMIN (POST /users); nadie se registra solo.
+                        AllowAdminCreateUserOnly: true,
                         InviteMessageTemplate: {
                             EmailMessage: '¡Bienvenido a LuViRex, {username}! Tu contraseña temporal es: {####} \nPor favor, inicia sesión para cambiarla.',
                             EmailSubject: 'Tus credenciales de acceso para LuViRex',
